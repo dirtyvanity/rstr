@@ -43,6 +43,12 @@ REPEATED_MATCH_CASES = [
     (r'b+', 100),
     (r'(?:(?:^|;)(AAA|BBB|CCC))+$', None),
     (r'(?m)\n(?:^|\A)', None),
+    # #31: $ and (?!$) inside a repeated group
+    (r'^(?:(?:1\d{2}|[1-9]?\d|2[0-4]\d|25[0-5])(?:\.(?!$)|$)){4}$', None),
+    # #3: positive lookaheads that constrain what follows
+    (r'foo(?=bar)bar', None),
+    (r'^(?=.*\d)(?=.*[a-z])[a-z0-9]{8,12}$', None),
+    (r'^(?=.{2,11}$)[a-zA-Z]{1,5}([ -][a-zA-Z]{1,5}){0,3}$', 11),
 ]
 
 
@@ -63,6 +69,15 @@ class TestXeger(unittest.TestCase):
                     if max_length is not None:
                         self.assertLessEqual(len(result), max_length)
                     self.assertIsNotNone(re.match(pattern, result))
+
+    def test_unbounded_lookahead_with_low_star_plus_limit(self) -> None:
+        pattern = r'^(?=.{2,11}$)[a-zA-Z]+([ -][a-zA-Z]+)*$'
+        rs = Xeger(star_plus_limit=10)
+        for _ in range(100):
+            self.assertIsNotNone(re.match(pattern, rs.xeger(pattern)))
+
+    def test_unsatisfiable_assertion_returns_a_draw(self) -> None:
+        self.assertEqual(self.rs.xeger(r'a(?=b)c'), 'abc')
 
     def test_patterns_search(self) -> None:
         for pattern in SEARCH_PATTERNS:

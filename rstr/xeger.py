@@ -1,3 +1,4 @@
+import re
 import re._parser as sre_parse  # type: ignore[import-not-found]
 import string
 import typing
@@ -13,6 +14,8 @@ from re._constants import (  # type: ignore[import-not-found]
 from typing import Any
 
 SYSTEM_RANDOM = SystemRandom()
+# Retries for patterns whose assertions the first draw misses
+MAX_ATTEMPTS = 200
 
 
 class Xeger:
@@ -24,6 +27,7 @@ class Xeger:
         self.star_plus_limit = star_plus_limit
         self._cache: dict[str, str] = {}
         self._emitted = False
+        self._assert_text = True
         _wordchars = string.ascii_letters + string.digits + '_'
         self._categories: dict[str, str] = {
             'category_digit': string.digits,
@@ -45,7 +49,7 @@ class Xeger:
             'branch': lambda x: self._handle_branch(x[1]),
             'subpattern': lambda x: self._handle_group(x),
             'atomic_group': lambda x: ''.join(self._handle_state(i) for i in x),
-            'assert': lambda x: ''.join(self._handle_state(i) for i in x[1]),
+            'assert': self._handle_assert,
             'assert_not': lambda x: '',
             'groupref': lambda x: self._cache[x],
             'min_repeat': lambda x: self._handle_repeat(*x),
@@ -69,11 +73,24 @@ class Xeger:
         except AttributeError:
             pattern = typing.cast(str, string_or_regex)
 
+        compiled = re.compile(string_or_regex)
         parsed = sre_parse.parse(pattern)
-        self._emitted = False
-        result = self._build_string(parsed)
-        self._cache.clear()
-        return result
+        # Branches and repeats ignore assertions ($, lookarounds), so draw again until one
+        # matches. Lookaround text is emitted on even attempts and left to the check on odd ones.
+        # If none matches, return the first draw, as before.
+        first = None
+        for attempt in range(MAX_ATTEMPTS):
+            self._assert_text = attempt % 2 == 0
+            self._emitted = False
+            result = self._build_string(parsed)
+            self._cache.clear()
+            if compiled.match(result):
+                return result
+            first = first if first is not None else result
+        return typing.cast(str, first)
+
+    def _handle_assert(self, value: Any) -> str:
+        return ''.join(self._handle_state(i) for i in value[1]) if self._assert_text else ''
 
     def _build_string(self, parsed: Any) -> str:
         newstr = []
